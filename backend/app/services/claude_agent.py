@@ -120,21 +120,29 @@ _client = None
 # (linkedin discovery + the assessment itself), so each call gets its own
 # bounded slice of that budget rather than an unbounded default.
 _REQUEST_TIMEOUT_SECONDS = 60.0
+GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
 
 def _get_client() -> OpenAI:
     global _client
     if _client is None:
+        api_key = settings.deep_seek_api
+        base_url = "https://api.deepseek.com"
+        if llm_breaker.active_provider() == "gemini":
+            api_key = settings.llm_gemini_api_key
+            if not api_key.strip():
+                raise ValueError("LLM_PROVIDER=gemini but LLM_GEMINI_API_KEY is not set")
+            base_url = GEMINI_OPENAI_BASE_URL
         _client = OpenAI(
-            api_key=settings.deep_seek_api,
-            base_url="https://api.deepseek.com",
+            api_key=api_key,
+            base_url=base_url,
             timeout=_REQUEST_TIMEOUT_SECONDS,
         )
     return _client
 
 
 def _chat_completion(*, purpose: str, lead_id: Optional[str] = None, **kwargs):
-    """Every DeepSeek call goes through here. Refuses fast while the shared
+    """All text-provider calls go through here. Refuses fast while the shared
     breaker is open, and opens it on an account-level failure (402 no
     balance / 401 bad key) so no other caller in any container retries it.
 
@@ -144,6 +152,15 @@ def _chat_completion(*, purpose: str, lead_id: Optional[str] = None, **kwargs):
     outcome in one spot. Recording is best-effort and never changes what this
     function raises or returns.
     """
+    provider = llm_breaker.active_provider()
+    if provider == "gemini":
+        kwargs["model"] = settings.llm_gemini_model or settings.gemini_model
+        kwargs["max_tokens"] = max(kwargs.get("max_tokens") or 0, settings.llm_gemini_min_output_tokens)
+        if settings.llm_gemini_reasoning_effort:
+            kwargs["extra_body"] = {
+                **(kwargs.get("extra_body") or {}),
+                "reasoning_effort": settings.llm_gemini_reasoning_effort,
+            }
     model = kwargs.get("model", "")
     start = time.monotonic()
 
@@ -160,8 +177,12 @@ def _chat_completion(*, purpose: str, lead_id: Optional[str] = None, **kwargs):
         response = _get_client().chat.completions.create(**kwargs)
     except APIStatusError as exc:
         duration_ms = int((time.monotonic() - start) * 1000)
-        if exc.status_code in llm_breaker.ACCOUNT_LEVEL_STATUSES:
-            reason = f"DeepSeek {exc.status_code}: {exc.message}"
+        if exc.status_code in llm_breaker.ACCOUNT_LEVEL_STATUSES or (
+            provider == "gemini" and exc.status_code == 403
+        ):
+            reason = f"gemini {exc.status_code}"
+            if provider == "deepseek":
+                reason = f"DeepSeek {exc.status_code}: {exc.message}"
             llm_breaker.open_breaker(reason)
             llm_usage.record(purpose=purpose, lead_id=lead_id, model=model, status="error", duration_ms=duration_ms)
             raise llm_breaker.LLMUnavailable(reason) from exc
@@ -174,17 +195,23 @@ def _chat_completion(*, purpose: str, lead_id: Optional[str] = None, **kwargs):
         )
         raise
 
+    empty_answer = provider == "gemini" and (
+        not response.choices or not (response.choices[0].message.content or "").strip()
+    )
     usage = getattr(response, "usage", None)
     llm_usage.record(
         purpose=purpose,
         lead_id=lead_id,
         model=model,
-        status="ok",
+        status="error" if empty_answer else "ok",
         duration_ms=int((time.monotonic() - start) * 1000),
         prompt_tokens=getattr(usage, "prompt_tokens", 0) or 0,
         completion_tokens=getattr(usage, "completion_tokens", 0) or 0,
         total_tokens=getattr(usage, "total_tokens", 0) or 0,
     )
+    if empty_answer:
+        finish = response.choices[0].finish_reason if response.choices else None
+        raise ValueError(f"gemini returned no content (finish_reason={finish!r}, model={model!r})")
     return response
 
 
