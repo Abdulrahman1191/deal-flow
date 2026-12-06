@@ -14,7 +14,7 @@ from app.models.lead import Lead
 from app.models.assessment import AssessmentCard
 from app.models.user import User
 from app.services import claude_agent, copper_service, research
-from app.services import copper_writer, llm_breaker
+from app.services import copper_writer, lead_context, llm_breaker
 from app.services.bulk_reassess import compute_fingerprint
 from app.services.events import EVENT_ASSESSED, EVENT_AWAITING_DECK, log_event
 from app.tasks.celery_app import celery
@@ -312,7 +312,9 @@ async def write_no_context_maybe_placeholder(db, lead) -> dict:
         research_data=None,
         precedents_cited=[],
         assessed_without_deck=True,
-        input_fingerprint=compute_fingerprint(lead.company_name, lead.description, lead.pitch_deck_text, ""),
+        input_fingerprint=compute_fingerprint(
+            lead.company_name, lead_context.assessment_description(lead), lead.pitch_deck_text, ""
+        ),
         user_override=None,
         user_override_at=None,
         approved_at=None,
@@ -354,14 +356,21 @@ async def _run(lead_id: str) -> dict:
         # instead of parking every no-deck lead unassessed. Best-effort and
         # bounded (see research.scrape_website_content) -- never raises, and
         # is skipped entirely when a deck is already present.
+        # raed-deckless-1206: an info@ lead has no website in Copper, but the
+        # founder usually wrote from the company's own domain; and its whole
+        # email sits in the "Company description" custom field, which
+        # lead.description (Copper `details`) never carried. lead_context
+        # supplies both, labelled, and bulk_reassess fingerprints the same.
+        website, _website_derived = lead_context.effective_website(lead)
+        description = lead_context.assessment_description(lead)
         website_content = (
-            research.scrape_website_content(lead.website)
-            if not has_deck and lead.website
+            research.scrape_website_content(website)
+            if not has_deck and website
             else ""
         )
         has_website_content = bool(website_content.strip())
         has_substantial_description = bool(
-            lead.description and len(lead.description.strip()) >= MIN_DESCRIPTION_CHARS
+            description and len(description.strip()) >= MIN_DESCRIPTION_CHARS
         )
         # The Copper "Source detail" field is often the ONLY content held for
         # an email-sourced lead -- e.g. the subject line is all we have when
@@ -413,13 +422,13 @@ async def _run(lead_id: str) -> dict:
         #   1) scrape the company's own website (most reliable)
         #   2) LLM verifier over Tavily search results (broader fallback)
         if not lead.company_linkedin_url:
-            found = research.scrape_linkedin_from_website(lead.website)
+            found = research.scrape_linkedin_from_website(website)
             if not found and lead.company_name:
                 found = research.find_linkedin_via_llm_search(
                     company_name=lead.company_name,
-                    website=lead.website or "",
+                    website=website or "",
                     founder_names=lead.founder_names,
-                    description=lead.description or "",
+                    description=description or "",
                     region=lead.region or "",
                 )
             if found:
@@ -428,8 +437,8 @@ async def _run(lead_id: str) -> dict:
 
         lead_data = {
             "company_name": lead.company_name,
-            "website": lead.website,
-            "description": lead.description,
+            "website": website,
+            "description": description,
             "stage": lead.stage,
             "region": lead.region,
             "founder_names": lead.founder_names,
@@ -458,7 +467,7 @@ async def _run(lead_id: str) -> dict:
         try:
             from app.services import feedback_patterns
             _match_text = " ".join(
-                filter(None, [lead.description or "", (lead.pitch_deck_text or "")[:3000]])
+                filter(None, [description or "", (lead.pitch_deck_text or "")[:3000]])
             )
             team_calibration = await feedback_patterns.retrieve_labeled_exemplars(
                 db, _match_text, k=4, exclude_lead_id=lead.id
@@ -512,7 +521,7 @@ async def _run(lead_id: str) -> dict:
             # lower-confidence and can attach a deck to refine it later.
             assessed_without_deck=not has_deck,
             input_fingerprint=compute_fingerprint(
-                lead.company_name, lead.description, lead.pitch_deck_text, website_content
+                lead.company_name, description, lead.pitch_deck_text, website_content
             ),
             user_override=None,
             user_override_at=None,

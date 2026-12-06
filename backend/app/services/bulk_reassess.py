@@ -31,7 +31,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models.event import LeadEvent
 from app.models.lead import Lead
-from app.services import research
+from app.services import lead_context, research
 from app.services.csv_export import effective_bucket
 
 # A lead already queued for an assessment attempt. Queuing it again would
@@ -70,10 +70,11 @@ async def _website_content_map(leads: list[Lead]) -> dict[uuid.UUID, str]:
     sem = asyncio.Semaphore(_MAX_CONCURRENT_SCRAPES)
 
     async def _one(lead: Lead) -> tuple[uuid.UUID, str]:
-        if lead.pitch_deck_text or not lead.website:
+        website, _ = lead_context.effective_website(lead)
+        if lead.pitch_deck_text or not website:
             return lead.id, ""
         async with sem:
-            content = await asyncio.to_thread(research.scrape_website_content, lead.website)
+            content = await asyncio.to_thread(research.scrape_website_content, website)
         return lead.id, content
 
     pairs = await asyncio.gather(*[_one(lead) for lead in leads])
@@ -87,7 +88,7 @@ async def classify(leads: list[Lead]) -> dict[uuid.UUID, bool]:
     changed: dict[uuid.UUID, bool] = {}
     for lead in leads:
         current_fp = compute_fingerprint(
-            lead.company_name, lead.description, lead.pitch_deck_text, website_by_id[lead.id]
+            lead.company_name, lead_context.assessment_description(lead), lead.pitch_deck_text, website_by_id[lead.id]
         )
         card = lead.assessment
         changed[lead.id] = card is None or card.input_fingerprint != current_fp
