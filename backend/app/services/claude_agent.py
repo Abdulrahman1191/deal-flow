@@ -8,7 +8,7 @@ from typing import Any, Optional
 from openai import APIStatusError, OpenAI
 
 from app.config import settings
-from app.services import llm_breaker, llm_usage
+from app.services import llm_breaker, llm_usage, reem_llm
 from app.services.thesis import WHAT_WE_BACK
 
 # Fallback used when a lead's owner has no calendly_url set (see User.calendly_url,
@@ -147,6 +147,28 @@ def _chat_completion(*, purpose: str, lead_id: Optional[str] = None, **kwargs):
     """
     model = kwargs.get("model", "")
     start = time.monotonic()
+
+    # Purposes listed in LLM_REEM_PURPOSES go to Reem's organization key first (reem_llm.py).
+    # A Reem failure is recorded as its own usage row and the call falls back to DeepSeek below;
+    # it never opens the DeepSeek breaker, which is about DeepSeek's account only.
+    if reem_llm.routes_to_reem(purpose):
+        try:
+            response = reem_llm.chat_completion(**kwargs)
+        except reem_llm.ReemLLMError:
+            llm_usage.record(
+                purpose=purpose, lead_id=lead_id, model="reem", status="reem_error",
+                duration_ms=int((time.monotonic() - start) * 1000),
+            )
+            start = time.monotonic()
+        else:
+            usage = response.usage
+            llm_usage.record(
+                purpose=purpose, lead_id=lead_id, model=response.model, status="ok",
+                duration_ms=int((time.monotonic() - start) * 1000),
+                prompt_tokens=usage.prompt_tokens, completion_tokens=usage.completion_tokens,
+                total_tokens=usage.total_tokens,
+            )
+            return response
 
     try:
         llm_breaker.check()

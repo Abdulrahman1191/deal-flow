@@ -18,6 +18,13 @@ class Settings(BaseSettings):
     # cannot see because it is text-only.
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.7-flash"
+    # Reem organization key as a second route for chosen LLM purposes (app/services/reem_llm.py).
+    # LLM_REEM_PURPOSES is a comma-separated list of `purpose` names (e.g. "unqual_reason");
+    # empty (the default) keeps every call on DeepSeek. REEM_API_KEY is an rk_org_ key made by
+    # Raed's admin in Reem (Admin > Developer keys); it reaches no person's data.
+    llm_reem_purposes: str = ""
+    reem_api_key: str = ""
+    reem_api_base: str = "https://api.reem.chat"
 
     # --- Web research ---
     tavily_api_key: str = ""

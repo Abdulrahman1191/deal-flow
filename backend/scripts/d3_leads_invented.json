@@ -1,0 +1,22 @@
+[
+ {"id":"L01","company_name":"Qafila Freight","bucket":"REJECT","summary":"Two-person team building a trucking marketplace in Egypt; pre-revenue after 18 months; founders part-time.","red_flags":["Founders still employed full-time elsewhere","No paying customers after 18 months"]},
+ {"id":"L02","company_name":"Sahm Robotics","bucket":"REJECT","summary":"Series C hardware company raising 40M USD for warehouse robots in Germany.","red_flags":["Far beyond seed/Series A stage","No MENA presence or plans"]},
+ {"id":"L03","company_name":"Nakhla Pay","bucket":"REJECT","summary":"Consumer crypto wallet promising guaranteed yields to Saudi retail users; no license application filed.","red_flags":["Unlicensed financial product","Guaranteed-yield marketing"]},
+ {"id":"L04","company_name":"Dalla Coffee Labs","bucket":"REJECT","summary":"Single specialty coffee shop in Riyadh seeking capital to open a second branch.","red_flags":["Local services business, not venture scale","Limited exit paths"]},
+ {"id":"L05","company_name":"Ruwad Tutors","bucket":"REJECT","summary":"Online tutoring marketplace; 300 MAU, 2% month-over-month growth; heavy competition from funded players.","red_flags":["Flat growth","Crowded market with funded incumbents"]},
+ {"id":"L06","company_name":"Saaq Analytics","bucket":"REJECT","summary":"B2B analytics tool; CEO holds 12% after an earlier investor took 60% in a pre-seed round.","red_flags":["Cap table: founders hold minority stake"]},
+ {"id":"L07","company_name":"Wadi Agritech","bucket":"REJECT","summary":"Vertical farming in UAE; unit economics negative at scale per the deck; capex heavy.","red_flags":["Negative unit economics","Capital intensive"]},
+ {"id":"L08","company_name":"Mirqab Security","bucket":"REJECT","summary":"Cybersecurity consultancy selling hours, positioned as a SaaS; 90% services revenue.","red_flags":["Services revenue presented as SaaS","Low gross margin"]},
+ {"id":"L09","company_name":"Bariq EV","bucket":"REJECT","summary":"EV charging startup; directly competes with a Raed portfolio company in the same cities.","red_flags":["Direct competitor to an existing portfolio company"]},
+ {"id":"L10","company_name":"Sidra Health","bucket":"REJECT","summary":"Telemedicine app in Brazil; founders have no plan for the Middle East.","red_flags":["Outside target region"]},
+ {"id":"L11","company_name":"Tamr Market","bucket":"REJECT","summary":"Date-export e-commerce site; TAM estimated by the founders at 4M USD per year.","red_flags":["Small addressable market"]},
+ {"id":"L12","company_name":"Hawa Drones","bucket":"REJECT","summary":"Delivery drones; core navigation licensed from a university with an exclusive clause the university may revoke.","red_flags":["IP not owned by the company","Regulatory approval for BVLOS flights unclear"]},
+ {"id":"L13","company_name":"Majra Legal","bucket":"REJECT","summary":"","red_flags":[]},
+ {"id":"L14","company_name":"Noor Energy","bucket":"MAYBE","summary":"Solar installer marketplace; strong early traction (40 installers) but founder recently left; replacement CEO not named.","red_flags":["Founder departure","Leadership gap"]},
+ {"id":"L15","company_name":"Fanar Games","bucket":"REJECT","summary":"Mobile games studio; one hit game in 2023, revenue down 70% since; no new title in 2 years.","red_flags":["Revenue decline","Hit-driven business"]},
+ {"id":"L16","company_name":"Raqam HR","bucket":"REJECT","summary":"Payroll SaaS in KSA; good product but a solo non-technical founder and an outsourced dev shop.","red_flags":["Solo founder","Outsourced technology"]},
+ {"id":"L17","company_name":"Ghaim Cloud","bucket":"REJECT","summary":"Data center startup needing 200M USD before first revenue.","red_flags":["Capital requirement far beyond fund size","Out of stage"]},
+ {"id":"L18","company_name":"Lulu Beauty Box","bucket":"REJECT","summary":"Subscription beauty boxes; churn 25% monthly; CAC 3x first-year revenue.","red_flags":["Very high churn","CAC exceeds LTV"]},
+ {"id":"L19","company_name":"Zad Kitchens","bucket":"REJECT","summary":"Cloud kitchen brand; the deck is a template with placeholder numbers; founders did not answer follow-ups.","red_flags":["Unresponsive founders","Placeholder financials"]},
+ {"id":"L20","company_name":"Safar Visa","bucket":"REJECT","summary":"Visa processing app relying on scraping a government portal against its terms.","red_flags":["Depends on prohibited scraping of a government portal","Regulatory risk"]}
+]
