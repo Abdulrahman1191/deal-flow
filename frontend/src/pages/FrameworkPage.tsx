@@ -35,15 +35,15 @@ const filters = [
 
 const lookFor = [
   { name: "MENA focus", desc: "Operating in or targeting the region (a MENA name / domain counts even when ops aren't verifiable online)." },
-  { name: "Deep technology", desc: "Proprietary, defensible tech at the core — not a thin layer over commodity APIs." },
-  { name: "Strong IP / moat", desc: "Patents, proprietary data flywheel, hardware, or hard-won regulatory position." },
-  { name: "Team", desc: "Domain depth and a track record that matches the company's claimed technical ambition." },
+  { name: "Technology", desc: "Technology is what lets the business scale. Any sector, any model. Deep tech is a plus, not a requirement." },
+  { name: "Edge", desc: "Why it can win: distribution, network effects, a licence, proprietary data, IP, or local knowledge." },
+  { name: "Team", desc: "Domain depth and a track record that matches what the company sets out to do." },
   { name: "Stage", desc: "Pre-seed to Series A." },
-  { name: "Model fit", desc: "Sells a technical product / API / hardware / regulated service — not a pure marketplace or basic SaaS." },
+  { name: "Traction", desc: "Evidence that people want it, judged against the stage." },
 ];
 
 const rejects = [
-  "Pure marketplace, agency, services, commodity SaaS, or real estate with no deep-tech layer",
+  "Not a technology business: agencies, consultancies, ordinary retail, events, property development",
   "Repeats the failure mechanism of a past MIXED / NO / write-off bet",
   "Credibility red flags — unverifiable or mismatched founder identity, no verifiable existence",
   "Outside the pre-seed → Series A window, or no MENA connection at all",
@@ -55,7 +55,7 @@ export default function FrameworkPage() {
       <div>
         <h1 className="text-lg font-semibold text-foreground mb-1">Investment Framework</h1>
         <p className="text-xs text-muted-foreground">
-          Raed Ventures · Sector-agnostic early-stage deep tech, MENA focus
+          Raed Ventures · Early-stage technology companies in any sector, MENA focus
         </p>
       </div>
 

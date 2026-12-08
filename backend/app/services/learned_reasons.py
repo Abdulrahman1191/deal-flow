@@ -23,8 +23,10 @@ from datetime import datetime, timezone
 from difflib import SequenceMatcher
 from typing import Iterable, Optional
 
-# Tuned against the issue's own dedupe examples ("not deep tech" / "Not deep
-# tech enough" / "isn't deep tech" should collapse to one chip) while still
+from app.services.thesis import is_retired_reason
+
+# Tuned so rephrasings ("not full time" / "Not full time yet" / "isn't full
+# time") collapse to one chip while still
 # keeping unrelated short reasons apart.
 _SIMILARITY_THRESHOLD = 0.72
 
@@ -83,7 +85,7 @@ def _candidates(row) -> list[str]:
     note = (row.human_reason or "").strip()
     if note:
         out.append(note)
-    return out
+    return [r for r in out if not is_retired_reason(r)]
 
 
 @dataclass

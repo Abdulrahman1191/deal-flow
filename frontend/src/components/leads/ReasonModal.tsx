@@ -21,15 +21,15 @@ interface Props {
 }
 
 // Tag vocabulary is intentionally bucket-specific. Showing "Strong tech moat"
-// on a REJECT modal would be confusing; showing "Marketplace model" on a YES
+// on a REJECT modal would be confusing; showing "No clear edge" on a YES
 // modal would be irrelevant. Tags are drawn from the rubric criteria so they
 // map directly back to the scoring breakdown when we later use these in the
 // LLM prompt.
 const TAGS_BY_BUCKET: Record<Bucket, string[]> = {
   REJECT: [
     "Not MENA",
-    "Marketplace model",
-    "No deep tech",
+    "Not a tech business",
+    "No clear edge",
     "Weak founder",
     "Wrong stage",
     "Off-thesis",
@@ -37,7 +37,8 @@ const TAGS_BY_BUCKET: Record<Bucket, string[]> = {
     "Other",
   ],
   YES: [
-    "Strong tech moat",
+    "Clear edge",
+    "Strong traction",
     "Exceptional team",
     "Right MENA bet",
     "Known founder",

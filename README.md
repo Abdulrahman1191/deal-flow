@@ -1,6 +1,6 @@
 # Raed Deal Flow
 
-Internal AI deal-flow tool for Raed Ventures. Assesses MENA deep-tech leads from
+Internal AI deal-flow tool for Raed Ventures. Assesses early-stage MENA technology leads (any sector) from
 Copper, drafts outreach emails, and tracks portfolio outcomes for thesis-tuning.
 
 Deployed on the [Raed apps platform](https://auth.apps.raed.vc/deploy) at

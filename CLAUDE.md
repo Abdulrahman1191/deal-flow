@@ -4,7 +4,7 @@ Rules for Claude running via GitHub Actions on this repo. Read fully before acti
 
 ## Project
 
-Internal AI deal-flow tool for Raed Ventures. Assesses MENA deep-tech leads from
+Internal AI deal-flow tool for Raed Ventures. Assesses early-stage MENA technology leads (any sector) from
 Copper, drafts outreach, tracks portfolio outcomes. Production:
 https://deal-flow.apps.raed.vc (Raed apps platform — auth via platform proxy,
 `X-Auth-Email` header is trusted; there is no login screen).

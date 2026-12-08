@@ -350,12 +350,12 @@ def research_company(lead: dict) -> dict:
 
 def research_briefing_topics(date_str: str) -> dict:
     queries = [
-        "MENA deep tech startup investments funding announcements this week",
+        "MENA startup funding announcements this week",
         "Sequoia a16z Khosla Founders Fund new investments announcements this week",
         "Saudi Vision 2030 tech regulatory updates investment",
-        "KAUST MBZUAI research breakthroughs deep tech",
-        "emerging deep tech business models venture capital 2025",
-        "deep tech patent filings IP news semiconductor biotech",
+        "Saudi Arabia UAE Egypt startups fintech e-commerce logistics news this week",
+        "emerging startup business models marketplaces consumer AI venture capital this month",
+        "KAUST MBZUAI deep tech AI healthtech climate startups news",
     ]
 
     results = {}

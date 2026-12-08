@@ -34,7 +34,7 @@ const TAGS_YES_DOWN = [
 ];
 const TAGS_REJECT_UP = [
   "Poor founder–market fit",
-  "Not deep tech / wrong model",
+  "Not a tech business",
   "Market too small / niche",
   "No moat / easily copied",
   "Wrong stage or bad timing",
