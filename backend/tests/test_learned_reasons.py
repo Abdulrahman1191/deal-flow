@@ -37,15 +37,15 @@ def _row(trigger, human_bucket=None, reason=None, tags=None, days_ago=0):
 
 def test_near_duplicate_phrasings_collapse_to_one_chip():
     rows = [
-        _row("override", "REJECT", reason="not deep tech", days_ago=10),
-        _row("override", "REJECT", reason="Not deep tech enough", days_ago=5),
-        _row("override", "REJECT", reason="isn't deep tech", days_ago=1),
+        _row("override", "REJECT", reason="not full time", days_ago=10),
+        _row("override", "REJECT", reason="Not full time yet", days_ago=5),
+        _row("override", "REJECT", reason="isn't full time", days_ago=1),
     ]
     result = build_learned_reasons(rows, now=NOW)
     assert len(result["bucket_reject"]) == 1
     chip = result["bucket_reject"][0]
     assert chip.count == 3
-    assert "deep tech" in chip.text.lower()
+    assert "full time" in chip.text.lower()
 
 
 def test_unrelated_reasons_stay_separate():
@@ -162,8 +162,8 @@ def _many(row, n):
 
 def test_my_reasons_groups_by_context_and_dedupes():
     personal_rows = [
-        *_many(_row("override", "REJECT", reason="not deep tech"), 3),
-        *_many(_row("override", "REJECT", reason="Not deep tech enough"), 3),
+        *_many(_row("override", "REJECT", reason="not full time"), 3),
+        *_many(_row("override", "REJECT", reason="Not full time yet"), 3),
         *_many(_row("confirm", reason="Strong team"), 3),
     ]
     _auth_as("reviewer@raed.vc")

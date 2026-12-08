@@ -3,14 +3,18 @@ interface Props {
 }
 
 // Maxima per the 6-criterion rubric in claude_agent.py — they are not equal
-// (MENA is out of 20, model fit out of 5), so each bar must be scaled
+// (MENA is out of 20, stage out of 10), so each bar must be scaled
 // against its own criterion's max, never a shared scale.
 const CRITERIA: { key: string; label: string; max: number }[] = [
-  { key: "deep_tech", label: "Deep tech", max: 25 },
-  { key: "strong_ip", label: "IP", max: 20 },
+  { key: "edge", label: "Edge", max: 20 },
+  { key: "traction", label: "Traction", max: 15 },
+  { key: "technology", label: "Tech", max: 15 },
   { key: "mena_focus", label: "MENA", max: 20 },
   { key: "team_experience", label: "Team", max: 20 },
   { key: "stage_alignment", label: "Stage", max: 10 },
+  // Cards assessed before the thesis opened up (2026-12-08) carry these instead.
+  { key: "deep_tech", label: "Deep tech", max: 25 },
+  { key: "strong_ip", label: "IP", max: 20 },
   { key: "model_fit", label: "Model fit", max: 5 },
 ];
 

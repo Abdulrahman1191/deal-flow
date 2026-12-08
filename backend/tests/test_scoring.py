@@ -8,16 +8,16 @@ import pytest
 
 def test_assessment_result_schema():
     sample = {
-        "summary": "A deep tech company in Saudi Arabia.",
+        "summary": "A logistics marketplace in Saudi Arabia.",
         "bucket": "YES",
         "confidence_score": 85,
         "scoring_breakdown": {
             "mena_focus": {"score": 18, "reasoning": "Headquartered in KSA."},
-            "deep_tech": {"score": 22, "reasoning": "Proprietary ML chip design."},
-            "strong_ip": {"score": 17, "reasoning": "3 granted patents."},
+            "technology": {"score": 12, "reasoning": "Live platform runs the business."},
+            "edge": {"score": 17, "reasoning": "Exclusive carrier network."},
             "team_experience": {"score": 18, "reasoning": "Ex-Aramco and KAUST founders."},
             "stage_alignment": {"score": 8, "reasoning": "Seed round."},
-            "model_fit": {"score": 2, "reasoning": "Not a marketplace."},
+            "traction": {"score": 12, "reasoning": "Paying shippers, growing."},
         },
         "positive_signals": ["KAUST-backed", "Patent-protected hardware"],
         "red_flags": [],

@@ -41,7 +41,7 @@ describe("ReasonModal free-text reason capture", () => {
   it("combines a quick tag, a learned chip, and a note into reason_tags/reason", async () => {
     const onSubmit = renderModal();
 
-    fireEvent.click(await screen.findByText("No deep tech"));
+    fireEvent.click(await screen.findByText("No clear edge"));
     fireEvent.click(await screen.findByText("Known pattern match"));
     fireEvent.change(screen.getByPlaceholderText("Anything specific to remember about this lead…"), {
       target: { value: "extra context" },
@@ -50,7 +50,7 @@ describe("ReasonModal free-text reason capture", () => {
     fireEvent.click(screen.getByText("Save"));
 
     expect(onSubmit).toHaveBeenCalledWith({
-      reason_tags: ["No deep tech"],
+      reason_tags: ["No clear edge"],
       reason: "extra context; Known pattern match",
     });
   });

@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.override import AssessmentOverride
 from app.models.lead import Lead
 from app.services.portfolio_retrieval import _keywords
+from app.services.thesis import is_retired_reason
 
 
 # Triggers that carry a usable human verdict. "confirm"/"approve" = the team
@@ -77,6 +78,16 @@ async def retrieve_labeled_exemplars(
         overlap = len(lead_kw & _keywords(text))
         if overlap <= 0:
             continue
+        # A verdict whose only stated reason is "not deep tech" / "marketplace"
+        # came from the old, narrower thesis. Skip it; if other reasons were
+        # given too, keep those.
+        tags = [t for t in (ov.human_reason_tags or []) if t and t.strip().lower() != "other"]
+        note = (ov.human_reason or "").strip()
+        stated = tags + ([note] if note else [])
+        if stated and all(is_retired_reason(r) for r in stated):
+            continue
+        tags = [t for t in (ov.human_reason_tags or []) if not is_retired_reason(t)]
+        note = "" if is_retired_reason(note) else note
         scored.append(
             (
                 overlap,
@@ -88,8 +99,8 @@ async def retrieve_labeled_exemplars(
                     "ai_bucket": ov.ai_bucket,
                     "human_bucket": ov.human_bucket,
                     "trigger": ov.trigger,
-                    "reason": (ov.human_reason or "").strip() or None,
-                    "reason_tags": ov.human_reason_tags or None,
+                    "reason": note or None,
+                    "reason_tags": tags or None,
                 },
             )
         )
