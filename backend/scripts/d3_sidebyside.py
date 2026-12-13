@@ -10,6 +10,11 @@ The prompt is read from deal-flow's own source (claude_agent.py: UNQUAL_REASON_O
 UNQUAL_REASON_USER_TEMPLATE) so both legs get exactly the prompt the live program sends. The post-processing is the
 live one too (labels filtered against the allow-list; detail_text first 300 chars, as deal-flow does today), and the
 raw reply is kept WHOLE in results.json beside it.
+
+The Reem leg sends what the app's Reem route sends for unqual_reason (claude_agent.UNQUAL_REASON_REEM_SCHEMA as
+response_format json_schema, and reem_llm.NO_WEB_INSTRUCTION appended to the instructions), and records per lead the
+cost Reem reports, usage.calls (must be 1) and whether a web_read step ran. DEEPSEEK_API_BASE is optional (default
+https://api.deepseek.com). For an offline run against a mocked Reem and DeepSeek, see d3_mock_reem.py.
 """
 import ast
 import json
@@ -20,10 +25,8 @@ import urllib.error
 import urllib.request
 
 
-def load_prompt(clone):
-    path = os.path.join(clone, "backend/app/services/claude_agent.py")
+def _consts(path, want):
     tree = ast.parse(open(path, encoding="utf-8").read())
-    want = {"UNQUAL_REASON_OPTIONS", "UNQUAL_REASON_SYSTEM", "UNQUAL_REASON_USER_TEMPLATE"}
     got = {}
     for node in tree.body:
         targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
@@ -32,7 +35,29 @@ def load_prompt(clone):
                 got[t.id] = ast.literal_eval(node.value)
     missing = want - set(got)
     if missing:
-        sys.exit(f"prompt pieces not found in {path}: {sorted(missing)}")
+        sys.exit(f"pieces not found in {path}: {sorted(missing)}")
+    return got
+
+
+def load_prompt(clone):
+    got = _consts(os.path.join(clone, "backend/app/services/claude_agent.py"),
+                  {"UNQUAL_REASON_OPTIONS", "UNQUAL_REASON_SYSTEM", "UNQUAL_REASON_USER_TEMPLATE"})
+    got.update(_consts(os.path.join(clone, "backend/app/services/reem_llm.py"), {"NO_WEB_INSTRUCTION"}))
+    labels = list(got["UNQUAL_REASON_OPTIONS"])
+    # The same schema claude_agent.UNQUAL_REASON_REEM_SCHEMA builds (that one is not a literal, so it is rebuilt here
+    # from the literal allow-list; tests/test_reem_llm_d3.py checks the two are equal).
+    got["REEM_SCHEMA"] = {
+        "name": "unqual_reason",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "reasons": {"type": "array", "items": {"type": "string", "enum": labels}, "minItems": 1, "maxItems": 3},
+                "detail": {"type": "string", "maxLength": 300},
+            },
+            "required": ["reasons", "detail"],
+            "additionalProperties": False,
+        },
+    }
     return got
 
 
@@ -62,11 +87,12 @@ def post(url, headers, body, timeout=120):
             return e.code, {"raw": raw}, int((time.monotonic() - t0) * 1000)
 
 
-def leg_deepseek(system, user):
+def leg_deepseek(p, system, user):
     key = os.environ.get("DEEPSEEK_API_KEY")
     if not key:
         return {"error": "DEEPSEEK_API_KEY not set"}
-    status, body, ms = post("https://api.deepseek.com/chat/completions", {"authorization": f"Bearer {key}"}, {
+    base = os.environ.get("DEEPSEEK_API_BASE", "https://api.deepseek.com").rstrip("/")
+    status, body, ms = post(f"{base}/chat/completions", {"authorization": f"Bearer {key}"}, {
         "model": os.environ.get("DEEPSEEK_MODEL", "deepseek-chat"), "max_tokens": 300, "temperature": 0.0,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "response_format": {"type": "json_object"},
@@ -77,18 +103,25 @@ def leg_deepseek(system, user):
     return {"text": body["choices"][0]["message"]["content"], "ms": ms, "in": u.get("prompt_tokens"), "out": u.get("completion_tokens"), "cost_usd": None}
 
 
-def leg_reem(system, user):
+def leg_reem(p, system, user):
     key = os.environ.get("REEM_API_KEY")
     if not key or not key.startswith("rk_org_"):
         return {"error": "REEM_API_KEY (an rk_org_ key of the test organization) not set"}
     base = os.environ.get("REEM_API_BASE", "https://api.reem.chat").rstrip("/")
     status, body, ms = post(f"{base}/v1/org/messages", {"authorization": f"Bearer {key}", "x-reem-fleet": "1"}, {
-        "input": user, "instructions": system, "temperature": 0, "response_format": "json_object",
+        "input": user, "instructions": system + "\n\n" + p["NO_WEB_INSTRUCTION"], "temperature": 0,
+        "response_format": {"type": "json_schema", "json_schema": p["REEM_SCHEMA"]},
     })
     if status != 200:
         return {"error": f"http {status}", "body": body, "ms": ms}
     u = body.get("usage") or {}
-    return {"text": body.get("reply") or "", "ms": ms, "in": u.get("input_tokens"), "out": u.get("output_tokens"), "cost_usd": u.get("cost_usd"), "run_error": body.get("error")}
+    meta = {"ms": ms, "in": u.get("input_tokens"), "out": u.get("output_tokens"), "cost_usd": u.get("cost_usd"),
+            "calls": u.get("calls"), "web_read": "web_read" in json.dumps(body.get("steps") or []),
+            "run_error": body.get("error"), "schema_errors": body.get("schema_errors")}
+    if body.get("error") or body.get("json") is None:
+        # The app falls back to DeepSeek here; the reply is kept for a person to read.
+        return {"error": f"run error {(body.get('error') or {}).get('code', 'no json')}", "raw": body.get("reply"), **meta}
+    return {"text": json.dumps(body["json"], ensure_ascii=False), **meta}
 
 
 def post_process(options, text):
@@ -126,7 +159,7 @@ def main():
         for name, fn in (("deepseek", leg_deepseek), ("reem", leg_reem)):
             if only and only != name:
                 continue
-            r = fn(system, user)
+            r = fn(p, system, user)
             if "text" in r:
                 r["post"] = post_process(options, r["text"])
             row[name] = r
@@ -140,11 +173,14 @@ def main():
         errs = sum(1 for r in rs if "error" in r)
         ms = sorted(r["ms"] for r in rs if "ms" in r)
         cost = sum(r.get("cost_usd") or 0 for r in rs)
-        return f"| {n} | {len(rs)} | {valid} | {errs} | {ms[len(ms)//2] if ms else '-'} | {cost:.6f} |"
+        multi = sum(1 for r in rs if (r.get("calls") or 0) > 1)
+        web = sum(1 for r in rs if r.get("web_read"))
+        p95 = ms[min(len(ms) - 1, int(len(ms) * 0.95))] if ms else "-"
+        return f"| {n} | {len(rs)} | {valid} | {errs} | {ms[len(ms)//2] if ms else '-'} | {p95} | {cost:.6f} | {multi if n == 'reem' else '-'} | {web if n == 'reem' else '-'} |"
 
     both = [r for r in rows if r.get("deepseek", {}).get("post", {}).get("parsed") and r.get("reem", {}).get("post", {}).get("parsed")]
     overlap = [len(set(r["deepseek"]["post"]["kept"]) & set(r["reem"]["post"]["kept"])) / max(1, len(set(r["deepseek"]["post"]["kept"]) | set(r["reem"]["post"]["kept"]))) for r in both]
-    lines = ["# D3 side by side (invented leads)", "", "| leg | leads | valid | errors | median ms | cost USD (Reem: from the org ledger) |", "|---|---|---|---|---|---|", stat("deepseek"), stat("reem"), "",
+    lines = ["# D3 side by side (invented leads)", "", "| leg | leads | valid | errors | median ms | p95 ms | cost USD (Reem: from the org ledger) | runs with calls>1 | runs with web_read |", "|---|---|---|---|---|---|---|---|---|", stat("deepseek"), stat("reem"), "",
              f"Label agreement (Jaccard, mean over {len(both)} leads with both parsed): {sum(overlap)/len(overlap):.2f}" if overlap else "Label agreement: n/a", "",
              "## Per lead (labels and the whole note, for a person to judge)", ""]
     for r in rows:
@@ -154,7 +190,7 @@ def main():
                 continue
             x = r[n]
             if "error" in x:
-                lines.append(f"- {n}: ERROR {x['error']}")
+                lines.append(f"- {n}: ERROR {x['error']} (the app would fall back to DeepSeek) schema_errors={x.get('schema_errors')}")
             else:
                 po = x["post"]
                 lines.append(f"- {n}: labels {po.get('labels')} dropped {po.get('dropped')} note ({po.get('detail_len')} chars): {json.loads(x['text']).get('detail') if po.get('parsed') else x['text']}")

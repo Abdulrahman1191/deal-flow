@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from openai import APIStatusError, OpenAI
 
@@ -134,7 +134,15 @@ def _get_client() -> OpenAI:
     return _client
 
 
-def _chat_completion(*, purpose: str, lead_id: Optional[str] = None, **kwargs):
+def _chat_completion(
+    *,
+    purpose: str,
+    lead_id: Optional[str] = None,
+    reem_schema: Optional[dict] = None,
+    reem_no_web: bool = False,
+    reem_check: Optional[Callable[[str], None]] = None,
+    **kwargs,
+):
     """Every DeepSeek call goes through here. Refuses fast while the shared
     breaker is open, and opens it on an account-level failure (402 no
     balance / 401 bad key) so no other caller in any container retries it.
@@ -144,6 +152,12 @@ def _chat_completion(*, purpose: str, lead_id: Optional[str] = None, **kwargs):
     that can see every call's prompt/completion tokens, model, duration and
     outcome in one spot. Recording is best-effort and never changes what this
     function raises or returns.
+
+    `reem_schema`, `reem_no_web` and `reem_check` apply only when `purpose` is
+    routed to Reem (LLM_REEM_PURPOSES); they never reach DeepSeek, whose
+    kwargs are exactly what the caller passed. `reem_check(content)` raising
+    means the Reem reply is refused: it is recorded (status reem_rejected)
+    and the call falls back to DeepSeek like any other Reem failure.
     """
     model = kwargs.get("model", "")
     start = time.monotonic()
@@ -153,22 +167,36 @@ def _chat_completion(*, purpose: str, lead_id: Optional[str] = None, **kwargs):
     # it never opens the DeepSeek breaker, which is about DeepSeek's account only.
     if reem_llm.routes_to_reem(purpose):
         try:
-            response = reem_llm.chat_completion(**kwargs)
-        except reem_llm.ReemLLMError:
+            response = reem_llm.chat_completion(reem_schema=reem_schema, no_web=reem_no_web, **kwargs)
+        except reem_llm.ReemLLMError as exc:
+            print(f"[reem_llm] purpose={purpose} failed, falling back to DeepSeek: {exc}")
             llm_usage.record(
                 purpose=purpose, lead_id=lead_id, model="reem", status="reem_error",
                 duration_ms=int((time.monotonic() - start) * 1000),
             )
             start = time.monotonic()
         else:
+            # Cost (from Reem's org ledger) and anomalies (more than one model call, web_read) go to the log;
+            # llm_usage has no cost column and this route adds no schema.
+            reem_llm.observe(purpose, response)
             usage = response.usage
+            refused = None
+            if reem_check is not None:
+                try:
+                    reem_check(response.choices[0].message.content)
+                except Exception as exc:  # any refusal of the reply means: use DeepSeek
+                    refused = exc
             llm_usage.record(
-                purpose=purpose, lead_id=lead_id, model=response.model, status="ok",
+                purpose=purpose, lead_id=lead_id, model=response.model,
+                status="ok" if refused is None else "reem_rejected",
                 duration_ms=int((time.monotonic() - start) * 1000),
                 prompt_tokens=usage.prompt_tokens, completion_tokens=usage.completion_tokens,
                 total_tokens=usage.total_tokens,
             )
-            return response
+            if refused is None:
+                return response
+            print(f"[reem_llm] purpose={purpose} reply refused, falling back to DeepSeek: {refused!r}")
+            start = time.monotonic()
 
     try:
         llm_breaker.check()
@@ -995,6 +1023,45 @@ labels verbatim — never invent a new one): {labels}
 Return strict JSON: {{"reasons": ["<label>", ...], "detail": "<internal note, plain
 factual sentence(s), max ~300 characters, no greeting or sign-off>"}}"""
 
+# Sent only when unqual_reason is routed to Reem (LLM_REEM_PURPOSES): Reem checks the reply against it server-side,
+# so a label outside UNQUAL_REASON_OPTIONS, more than 3 labels or a detail over 300 chars comes back as an error and
+# the call falls back to DeepSeek. Built from UNQUAL_REASON_OPTIONS, so the two cannot drift apart.
+UNQUAL_REASON_REEM_SCHEMA: dict[str, Any] = {
+    "name": "unqual_reason",
+    "schema": {
+        "type": "object",
+        "properties": {
+            "reasons": {
+                "type": "array",
+                "items": {"type": "string", "enum": list(UNQUAL_REASON_OPTIONS)},
+                "minItems": 1,
+                "maxItems": 3,
+            },
+            "detail": {"type": "string", "maxLength": 300},
+        },
+        "required": ["reasons", "detail"],
+        "additionalProperties": False,
+    },
+}
+
+
+def _check_unqual_reply(content: str) -> None:
+    """Client-side twin of UNQUAL_REASON_REEM_SCHEMA for the Reem route: raises unless the reply is a JSON object
+    with 1-3 labels, every one in UNQUAL_REASON_OPTIONS, and a text detail. A refused Reem reply falls back to
+    DeepSeek (whose reply keeps today's lenient filter below)."""
+    data = json.loads(content)
+    if not isinstance(data, dict):
+        raise ValueError("reply is not a JSON object")
+    reasons = data.get("reasons")
+    if not isinstance(reasons, list) or not 1 <= len(reasons) <= 3:
+        raise ValueError("reasons must be a list of 1-3 labels")
+    off = [r for r in reasons if not isinstance(r, str) or r not in UNQUAL_REASON_OPTIONS]
+    if off:
+        raise ValueError(f"labels outside the allow-list: {off!r}")
+    if not isinstance(data.get("detail"), str):
+        raise ValueError("detail must be text")
+
+
 UNQUAL_REASON_USER_TEMPLATE = """Company: {company_name}
 Decision: {bucket}
 Assessment summary: {summary}
@@ -1042,6 +1109,9 @@ def generate_unqualification_reason(
             {"role": "user", "content": prompt},
         ],
         response_format={"type": "json_object"},
+        reem_schema=UNQUAL_REASON_REEM_SCHEMA,
+        reem_no_web=True,
+        reem_check=_check_unqual_reply,
     )
     data = json.loads(response.choices[0].message.content)
     reason_labels = data.get("reasons") or []
