@@ -273,3 +273,29 @@ def test_app_pins_the_bound_identity_before_routes_run(monkeypatch):
     r = client.get("/api/v1/leads", headers={"X-Service-Token": AGENT, "X-Auth-Email": "partner@raed.vc"})
     assert seen.get("email") == AGENT_EMAIL
     assert r.status_code == 401
+
+
+# --- public edge (X-Dealflow-Edge, set by the platform proxy on the public service routes) ---
+
+@pytest.mark.parametrize("value", ["public", "", "anything"])
+def test_shared_token_is_refused_from_the_public_edge(value):
+    r = _req("GET", "/api/v1/leads", {**_svc(), "X-Dealflow-Edge": value})
+    assert auth.caller_gate(r)[0] == 401
+
+
+def test_shared_token_still_works_on_the_internal_path():
+    assert auth.caller_gate(_req("GET", "/api/v1/leads", _svc())) is None
+
+
+def test_bound_token_works_from_the_public_edge(monkeypatch):
+    _bound(monkeypatch, f"agent:{_sha(AGENT)}:{AGENT_EMAIL}")
+    req = _req("POST", f"/api/v1/assessments/{LEAD}/rate",
+               {"X-Service-Token": AGENT, "X-Dealflow-Edge": "public", "X-Auth-Email": "partner@raed.vc"})
+    assert auth.caller_gate(req) is None
+    assert _hdr(req, "x-auth-email") == AGENT_EMAIL
+
+
+def test_app_refuses_shared_token_from_the_edge_before_any_route_runs():
+    r = client.get("/api/v1/leads", headers={**_svc(), "X-Dealflow-Edge": "public"})
+    assert r.status_code == 401
+    assert "public edge" in r.json()["detail"]

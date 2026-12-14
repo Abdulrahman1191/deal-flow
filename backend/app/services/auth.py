@@ -55,6 +55,11 @@ SERVICE_ROUTES = (
     ("POST", re.compile(rf"^/api/v1/assessments/{_UUID}/rate$")),
 )
 SERVICE_TOKEN_HEADER = "X-Service-Token"
+# Set (never forwarded from the client) by the platform proxy on the public
+# service-token routes of deal-flow.apps.raed.vc. Reem's shared token is only
+# valid on the internal path, so a request carrying this header may only use a
+# bound per-caller token (DEALFLOW_BOUND_TOKENS).
+EDGE_HEADER = "X-Dealflow-Edge"
 PROXY_SECRET_HEADER = "X-Raed-Proxy"
 SERVICE_EMAIL_DOMAIN = "@raed.vc"
 
@@ -130,7 +135,9 @@ def caller_gate(request: Request) -> Optional[tuple[int, str]]:
       must be in SERVICE_ROUTES (403). With Reem's shared token the asserted
       X-Auth-Email must be an @raed.vc address (403). With a bound token the
       identity is the entry's email; the caller's X-Auth-Email/-Name/-Slack-Id
-      are dropped and replaced, so it cannot act as anyone else.
+      are dropped and replaced, so it cannot act as anyone else. Reem's
+      shared token is refused (401) when the proxy marked the request as
+      coming from the public edge (X-Dealflow-Edge).
     - Otherwise, when RAED_PROXY_SECRET is set, a request carrying
       X-Auth-Email must also carry the proxy's X-Raed-Proxy secret (401).
     Requests without X-Auth-Email (Copper ingest, health) are unaffected; they
@@ -138,7 +145,10 @@ def caller_gate(request: Request) -> Optional[tuple[int, str]]:
     token = request.headers.get(SERVICE_TOKEN_HEADER)
     if token is not None:
         bound = None
-        if not _matches(settings.dealflow_service_token, token):
+        if _matches(settings.dealflow_service_token, token):
+            if request.headers.get(EDGE_HEADER) is not None:
+                return 401, "This service token is not accepted from the public edge"
+        else:
             bound = _bound_identity(token)
             if bound is None:
                 return 401, "Invalid service token"
