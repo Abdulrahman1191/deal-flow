@@ -110,6 +110,13 @@ class Settings(BaseSettings):
     # (or a valid service token). Both empty = previous behaviour.
     dealflow_service_token: str = ""
     raed_proxy_secret: str = ""
+    # DEALFLOW_BOUND_TOKENS: per-caller service tokens whose identity is fixed
+    # server-side (app/services/auth.py caller_gate). Semicolon-separated
+    # "label:sha256-hex-of-token:email@raed.vc" entries. Only the SHA-256 of a
+    # token is stored here, never the token. A request carrying one of these
+    # tokens acts as that entry's email; any X-Auth-Email it sends is ignored.
+    # Revoke one caller by deleting its entry. Empty = no bound tokens.
+    dealflow_bound_tokens: str = ""
     # After DeepSeek answers 402 (no balance) or 401 (bad key), pause every
     # DeepSeek call fleet-wide for this long before probing again
     # (app/services/llm_breaker.py).

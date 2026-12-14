@@ -160,3 +160,142 @@ def test_app_lets_an_allowlisted_service_call_through_to_the_route():
         app.dependency_overrides.pop(get_db, None)
     assert seen.get("route_reached") is True
     assert r.status_code not in (401, 403)
+
+
+# --- bound per-caller tokens (DEALFLOW_BOUND_TOKENS) ------------------------------
+# A bound token carries its own identity server-side: the caller cannot pick whom it
+# acts as, and one caller can be revoked without touching Reem's shared token.
+
+import hashlib
+
+AGENT = "a" * 48
+AGENT_EMAIL = "agent-owner@raed.vc"
+
+
+def _bound(monkeypatch, entries):
+    monkeypatch.setattr(settings, "dealflow_bound_tokens", entries)
+
+
+def _sha(tok):
+    return hashlib.sha256(tok.encode()).hexdigest()
+
+
+def _hdr(req, name):
+    return dict((k.decode(), v.decode()) for k, v in req.scope["headers"]).get(name)
+
+
+@pytest.mark.parametrize("method,path", [
+    ("GET", "/api/v1/leads"),
+    ("GET", f"/api/v1/leads/{LEAD}"),
+    ("GET", f"/api/v1/assessments/{LEAD}"),
+    ("POST", f"/api/v1/assessments/{LEAD}/rate"),
+])
+def test_bound_token_acts_as_its_bound_user_whatever_email_it_sends(monkeypatch, method, path):
+    _bound(monkeypatch, f"agent:{_sha(AGENT)}:{AGENT_EMAIL}")
+    req = _req(method, path, {"X-Service-Token": AGENT, "X-Auth-Email": "partner@raed.vc",
+                              "X-Auth-Name": "Partner", "X-Auth-Slack-Id": "U123"})
+    assert auth.caller_gate(req) is None
+    assert _hdr(req, "x-auth-email") == AGENT_EMAIL
+    assert _hdr(req, "x-auth-name") is None and _hdr(req, "x-auth-slack-id") is None
+    assert req.headers.get("X-Auth-Email") == AGENT_EMAIL
+
+
+def test_bound_token_without_any_email_header_still_gets_its_identity(monkeypatch):
+    _bound(monkeypatch, f"agent:{_sha(AGENT)}:{AGENT_EMAIL}")
+    req = _req("GET", "/api/v1/leads", {"X-Service-Token": AGENT})
+    assert auth.caller_gate(req) is None
+    assert _hdr(req, "x-auth-email") == AGENT_EMAIL
+
+
+@pytest.mark.parametrize("method,path", [
+    ("POST", f"/api/v1/assessments/{LEAD}/send"),
+    ("POST", f"/api/v1/assessments/{LEAD}/approve"),
+    ("DELETE", f"/api/v1/leads/{LEAD}"),
+    ("GET", "/api/v1/leads/export"),
+])
+def test_bound_token_has_the_same_route_allowlist(monkeypatch, method, path):
+    _bound(monkeypatch, f"agent:{_sha(AGENT)}:{AGENT_EMAIL}")
+    assert auth.caller_gate(_req(method, path, {"X-Service-Token": AGENT}))[0] == 403
+
+
+def test_revoked_or_unknown_bound_token_is_401(monkeypatch):
+    _bound(monkeypatch, f"other:{_sha('b' * 48)}:{AGENT_EMAIL}")
+    assert auth.caller_gate(_req("GET", "/api/v1/leads", {"X-Service-Token": AGENT}))[0] == 401
+    _bound(monkeypatch, "")
+    assert auth.caller_gate(_req("GET", "/api/v1/leads", {"X-Service-Token": AGENT}))[0] == 401
+
+
+def test_the_stored_digest_is_not_itself_a_token(monkeypatch):
+    _bound(monkeypatch, f"agent:{_sha(AGENT)}:{AGENT_EMAIL}")
+    assert auth.caller_gate(_req("GET", "/api/v1/leads", {"X-Service-Token": _sha(AGENT)}))[0] == 401
+
+
+@pytest.mark.parametrize("entry", [
+    f"agent:{_sha(AGENT)}:someone@gmail.com",
+    f"agent:{_sha(AGENT)}:@raed.vc",
+    f"agent:{_sha(AGENT)}:x@raed.vc.evil.com",
+    f"agent:{_sha(AGENT)}:a@b@raed.vc",
+    f"agent:{_sha(AGENT)[:-1]}:{AGENT_EMAIL}",
+    f"agent:{_sha(AGENT)}",
+    f"bad label:{_sha(AGENT)}:{AGENT_EMAIL}",
+])
+def test_malformed_entries_are_ignored_not_widened(monkeypatch, entry):
+    _bound(monkeypatch, entry)
+    assert auth.caller_gate(_req("GET", "/api/v1/leads", {"X-Service-Token": AGENT}))[0] == 401
+
+
+def test_one_bad_entry_does_not_disable_the_good_one(monkeypatch):
+    _bound(monkeypatch, f"junk ; agent:{_sha(AGENT)}:{AGENT_EMAIL.upper()} ;")
+    req = _req("GET", "/api/v1/leads", {"X-Service-Token": AGENT})
+    assert auth.caller_gate(req) is None
+    assert _hdr(req, "x-auth-email") == AGENT_EMAIL
+
+
+def test_reems_shared_token_is_unchanged_by_bound_tokens(monkeypatch):
+    _bound(monkeypatch, f"agent:{_sha(AGENT)}:{AGENT_EMAIL}")
+    req = _req("GET", "/api/v1/leads", _svc(email="analyst@raed.vc"))
+    assert auth.caller_gate(req) is None
+    assert _hdr(req, "x-auth-email") == "analyst@raed.vc"
+    assert auth.caller_gate(_req("GET", "/api/v1/leads", _svc(email="someone@gmail.com")))[0] == 403
+
+
+def test_app_pins_the_bound_identity_before_routes_run(monkeypatch):
+    """End to end through the middleware: the route sees the bound email, not the forged one."""
+    _bound(monkeypatch, f"agent:{_sha(AGENT)}:{AGENT_EMAIL}")
+    seen = {}
+    from app.services import auth as auth_mod
+
+    def fake_extract(request):
+        seen["email"] = request.headers.get("X-Auth-Email")
+        return None   # -> 401 from get_current_user, no DB needed
+
+    monkeypatch.setattr(auth_mod, "_extract_email", fake_extract)
+    r = client.get("/api/v1/leads", headers={"X-Service-Token": AGENT, "X-Auth-Email": "partner@raed.vc"})
+    assert seen.get("email") == AGENT_EMAIL
+    assert r.status_code == 401
+
+
+# --- public edge (X-Dealflow-Edge, set by the platform proxy on the public service routes) ---
+
+@pytest.mark.parametrize("value", ["public", "", "anything"])
+def test_shared_token_is_refused_from_the_public_edge(value):
+    r = _req("GET", "/api/v1/leads", {**_svc(), "X-Dealflow-Edge": value})
+    assert auth.caller_gate(r)[0] == 401
+
+
+def test_shared_token_still_works_on_the_internal_path():
+    assert auth.caller_gate(_req("GET", "/api/v1/leads", _svc())) is None
+
+
+def test_bound_token_works_from_the_public_edge(monkeypatch):
+    _bound(monkeypatch, f"agent:{_sha(AGENT)}:{AGENT_EMAIL}")
+    req = _req("POST", f"/api/v1/assessments/{LEAD}/rate",
+               {"X-Service-Token": AGENT, "X-Dealflow-Edge": "public", "X-Auth-Email": "partner@raed.vc"})
+    assert auth.caller_gate(req) is None
+    assert _hdr(req, "x-auth-email") == AGENT_EMAIL
+
+
+def test_app_refuses_shared_token_from_the_edge_before_any_route_runs():
+    r = client.get("/api/v1/leads", headers={**_svc(), "X-Dealflow-Edge": "public"})
+    assert r.status_code == 401
+    assert "public edge" in r.json()["detail"]
